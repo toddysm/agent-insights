@@ -610,6 +610,10 @@ counts must equal the scan totals. A new first page resets this reconciliation.
 Rejected catalog counts or schemas clear cached coverage; confirmed cleanup
 completion permits an explicit new scan, while an unavailable cleanup status
 keeps controls locked.
+If only a cleanup-status request fails after evidence is loaded, the current
+catalog page, selection and evidence remain visible with controls locked until
+status is confirmed. Transport uncertainty alone does not reset them to page one;
+validated invalidation or catalog rejection still clears stale state.
 Status polling never restores a rejected catalog before an explicit rescan,
 even when cleanup responses arrive out of order; non-success lifecycle
 diagnostics remain visible. Received schema/count rejection is latched on the

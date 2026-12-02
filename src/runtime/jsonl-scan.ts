@@ -232,11 +232,11 @@ export class JsonlScan {
             throw new RuntimeError("SCAN_RECONCILIATION", "Execution membership names a session outside this scan; totals are unavailable.", 409);
           memberships.set(event.sessionId, count + 1);
         }
-        if (event.kind !== "message" && event.parentChat?.status === "resolved" &&
-          event.parentChat.sessionId !== event.sessionId) {
-          if (!event.parentChat.sessionId || !memberships.has(event.parentChat.sessionId))
+        if (event.kind !== "message" && event.parentChat?.status === "resolved") {
+          const parentSessionId = event.parentChat.sessionId;
+          if (!parentSessionId || !memberships.has(parentSessionId))
             throw new RuntimeError("SCAN_RECONCILIATION", "An associated session is outside this scan; totals are unavailable.", 409);
-          associatedExecutions++;
+          if (associatedWithSession(event, parentSessionId)) associatedExecutions++;
         }
       }
       if (!this.executionAccounting)

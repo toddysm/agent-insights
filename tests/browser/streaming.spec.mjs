@@ -789,6 +789,62 @@ test("a source-changed detail failure clears the invalidated catalog and evidenc
   }
 });
 
+test("a lost status response retains the current catalog page, selection and loaded evidence until cleanup recovers", async ({ page }) => {
+  const raw = JSON.parse((await readFile(new URL("../fixtures/otel.jsonl", import.meta.url), "utf8")).split("\n")[0]);
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    ...raw, spanId: (index + 1).toString(16).padStart(16, "0"),
+    attributes: { ...raw.attributes, "gen_ai.conversation.id": `fictional-${index}` },
+  }));
+  const { root, runtime } = await fixture(rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  let recover = false, detailsReturned = false, lostStatus = 0, catalogRequests = 0;
+  try {
+    await page.goto(runtime.launchUrl);
+    await page.getByText("Advanced file tools", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Bounded JSONL scan" });
+    await panel.getByRole("button", { name: "Scan JSONL source", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Next session page" })).toBeEnabled();
+    await panel.getByRole("button", { name: "Next session page" }).click();
+    await expect(panel.getByText("Showing 21–21 of 21 sessions", { exact: true })).toBeVisible();
+    await expect(panel.getByLabel("Scanned session")).toBeEnabled();
+    await panel.getByLabel("Scanned session").selectOption({ index: 1 });
+    const selected = await panel.getByLabel("Scanned session").inputValue();
+    await page.route("**/api/scan/catalog", async (route) => {
+      catalogRequests++;
+      await route.continue();
+    });
+    await page.route("**/api/scan/details", async (route) => {
+      const response = await route.fetch();
+      detailsReturned = true;
+      await route.fulfill({ response });
+    });
+    await page.route("**/api/scan/status", async (route) => {
+      if (detailsReturned && !recover) {
+        lostStatus++;
+        await route.abort("failed");
+      } else await route.continue();
+    });
+    await panel.getByRole("button", { name: "Load original evidence" }).click();
+    await expect.poll(() => lostStatus).toBeGreaterThan(0);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.getByLabel("Original evidence page")).toBeVisible();
+    await expect(panel.getByText("Showing 21–21 of 21 sessions", { exact: true })).toBeVisible();
+    await expect(panel.getByLabel("Scanned session")).toHaveValue(selected);
+    await expect(panel.getByRole("button", { name: "Load original evidence" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Read source", exact: true })).toBeDisabled();
+    recover = true;
+    await expect(panel.getByRole("button", { name: "Load original evidence" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Read source", exact: true })).toBeEnabled();
+    await expect(panel.getByLabel("Original evidence page")).toBeVisible();
+    await expect(panel.getByLabel("Scanned session")).toHaveValue(selected);
+    await expect(panel.getByText("Showing 21–21 of 21 sessions", { exact: true })).toBeVisible();
+    expect(catalogRequests).toBe(0);
+  } finally {
+    recover = true;
+    try { await page.unrouteAll({ behavior: "wait" }); }
+    finally { await runtime.close(); await rm(root, { recursive: true }); }
+  }
+});
+
 test("failed detail responses reconcile cleanup before unlocking even when a progress response is delayed", async ({ page }) => {
   const text = await readFile(new URL("../fixtures/otel.jsonl", import.meta.url), "utf8");
   const { root, runtime } = await fixture(text);

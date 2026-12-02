@@ -101,7 +101,7 @@ export function StreamingScanPanel({ sourceId, relativePath, disabled, send, onS
     return current;
   }, [onReport]);
 
-  /** Reconcile without resubmitting work; retain admitted status for catalog retries independently of confirmed cleanup. */
+  /** Reconcile without resubmitting work; uncertain status retains loaded evidence but locks controls until cleanup is confirmed. */
   const reconcile = useCallback(async (current: number, restoreCatalog: boolean): Promise<void> => {
     let observedCleanupPending = true;
     let recoverableScan: ScanStatus | null = null;
@@ -134,9 +134,11 @@ export function StreamingScanPanel({ sourceId, relativePath, disabled, send, onS
       if (current === generation.current) {
         const rejected = failure instanceof CatalogReconciliationError;
         if (rejected) rejectCatalog();
-        catalogProgress.current = null;
-        setScan(rejected ? null : recoverableScan); setCatalog(null); setDetails(null); setSession("");
-        onReport(null);
+        if (rejected || restoreCatalog) {
+          catalogProgress.current = null;
+          setScan(rejected ? null : recoverableScan); setCatalog(null); setDetails(null); setSession("");
+          onReport(null);
+        }
         const pending = observedCleanupPending;
         setReconciling(pending); onBusy(pending);
         setError(failure instanceof Error ? failure.message : "The source cleanup state could not be checked.");
